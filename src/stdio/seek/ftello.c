@@ -10,7 +10,7 @@
  * @file ftello.c
  * @brief Return the current position of a stream (off_t variant).
  * @Created: 2026/11/22 23:19:20 by Moutig
- * @Updated: 2026/11/22 23:19:43 by Moutig
+ * @Updated: 2026/11/29 16:36:51 by Moutig
  *
  * Returns the logical position of the stream: pending writes are
  * flushed first, then the result is the kernel offset minus the
@@ -51,7 +51,8 @@ off_t	ftello(FILE *f)
 		return (-1);
 	}
 	pos = f->seek(f, 0, SEEK_CUR);
-	if (pos != (off_t)-1)
+	/* Bytes read from the kernel but not consumed (read mode only). */
+	if (pos != (off_t)-1 && f->rpos != NULL)
 		pos -= (off_t)(f->rend - f->rpos);
 	__haj_unlockFile(f);
 	return (pos);

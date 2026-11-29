@@ -10,12 +10,14 @@
  * @file toWrite.c
  * @brief Switch a stream to write mode.
  * @Created: 2026/11/21 23:47:26 by Moutig
- * @Updated: 2026/11/22 22:53:05 by Moutig
+ * @Updated: 2026/11/29 16:36:30 by Moutig
  *
  * Mirror of toRead.c. If the stream is currently in read mode,
- * drops any unread bytes from the read buffer and repositions the
- * descriptor on the logical position. A stream opened read-only
- * (F_NOWR) fails with EBADF and F_ERR set.
+ * drops any unread bytes from the read buffer, repositions the
+ * descriptor on the logical position and closes the read window.
+ * Then it opens the write window over the whole buffer if it is
+ * closed. A stream opened read-only (F_NOWR) fails with EBADF and
+ * F_ERR set.
  *
  * Called by fwrite / fputc / fputs / puts / printf just before
  * they touch the write buffer.
@@ -25,7 +27,6 @@
 #include <errno.h>
 #include <stdio.h>
 
-
 int	__haj_toWrite(struct FILE *f)
 {
 	if (f->flags & F_NOWR)
@@ -34,5 +35,9 @@ int	__haj_toWrite(struct FILE *f)
 		errno = EBADF;
 		return (-1);
 	}
-	return (__haj_dropRead(f));
+	if (__haj_dropRead(f) < 0)
+		return (-1);
+	if (f->wbase == NULL)
+		__haj_openWrite(f);
+	return (0);
 }

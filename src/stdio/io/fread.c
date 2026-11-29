@@ -10,7 +10,7 @@
  * @file fread.c
  * @brief Read a block of data from a stream.
  * @Created: 2026/11/22 22:27:28 by Moutig
- * @Updated: 2026/11/22 22:53:21 by Moutig
+ * @Updated: 2026/11/29 16:36:37 by Moutig
  *
  * fread() copies @p nmemb * @p size bytes from the stream into
  * @p ptr. It returns the number of *elements* actually read (not
@@ -37,7 +37,8 @@
 #include <string.h>
 
 /**
- * @brief Copy bytes from the read window of @p f.
+ * @brief Copy bytes from the read window of @p f (none if it is
+ *        closed).
  *
  * @param f   Stream.
  * @param dst Destination buffer.
@@ -49,6 +50,8 @@ static size_t	hajReadFromBuf(struct FILE *f, unsigned char *dst, size_t n)
 	size_t	avail;
 	size_t	take;
 
+	if (f->rpos == NULL)
+		return (0);
 	avail = (size_t)(f->rend - f->rpos);
 	take = (avail < n) ? avail : n;
 	if (take > 0)
@@ -60,7 +63,8 @@ static size_t	hajReadFromBuf(struct FILE *f, unsigned char *dst, size_t n)
 }
 
 /**
- * @brief Refill the read buffer of @p f.
+ * @brief Refill the read buffer of @p f and open the read window
+ *        over the bytes read.
  *
  * @param f Stream.
  * @return Number of bytes now buffered, 0 on EOF (F_EOF set), or

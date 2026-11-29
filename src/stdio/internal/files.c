@@ -10,7 +10,7 @@
  * @file files.c
  * @brief Static stdin, stdout and stderr streams.
  * @Created: 2026/11/21 23:56:53 by Moutig
- * @Updated: 2026/11/21 23:59:44 by Moutig
+ * @Updated: 2026/11/29 16:35:53 by Moutig
  *
  * Defines the three standard streams required by ISO C and POSIX.
  * They live in .bss with static buffers so that a program can write
@@ -56,14 +56,15 @@ static unsigned char	gStdoutBuf[BUFSIZ];
 /* stderr is unbuffered: no buffer. */
 
 /* ----- Stream objects ----- */
+/* All three start in the neutral state: both windows closed. */
 
 /**
  * @brief The stdin stream object.
  */
 static struct FILE	gStdin = {
 	.flags	= F_PERM | F_NOWR | F_LBF,
-	.rpos		= gStdinBuf,
-	.rend		= gStdinBuf,
+	.rpos		= NULL,
+	.rend		= NULL,
 	.wpos		= NULL,
 	.wbase		= NULL,
 	.wend		= NULL,
@@ -92,9 +93,9 @@ static struct FILE	gStdout = {
 	.flags		= F_PERM | F_NORD | F_LBF,
 	.rpos		= NULL,
 	.rend		= NULL,
-	.wpos		= gStdoutBuf,
-	.wbase		= gStdoutBuf,
-	.wend		= gStdoutBuf + BUFSIZ,
+	.wpos		= NULL,
+	.wbase		= NULL,
+	.wend		= NULL,
 	.buf		= gStdoutBuf,
 	.bufSize	= BUFSIZ,
 	.ungetSize	= 0,

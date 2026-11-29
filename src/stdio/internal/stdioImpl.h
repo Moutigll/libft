@@ -10,7 +10,7 @@
  * @file stdioImpl.h
  * @brief Internal FILE structure, flags and private helpers.
  * @Created: 2026/11/21 20:26:40 by Moutig
- * @Updated: 2026/11/23 00:06:16 by Moutig
+ * @Updated: 2026/11/29 16:36:21 by Moutig
  *
  * Defines the concrete layout of struct FILE (opaque to user code),
  * the F_* state flags, and the __haj_* prototypes shared by the stdio
@@ -72,6 +72,20 @@
  * All stdio functions go through this structure. The read/write/seek/
  * close function pointers select the backend (fd, string, memory,
  * pipe), so the printf/scanf engines are written once.
+ *
+ * Windows: at most one is open at a time, the other has all its
+ * pointers NULL.
+ *
+ * | State                                    | rpos / rend | wbase / wpos / wend         |
+ * |------------------------------------------|-------------|-----------------------------|
+ * | neutral (open, seek, setvbuf, fflush)    | NULL        | NULL                        |
+ * | read                                     | in buf      | NULL                        |
+ * | write                                    | NULL        | buf, ..., buf + bufSize     |
+ *
+ * So wpos != wbase means pending writes, rpos != NULL means read
+ * mode, and a fast path such as (rpos < rend) or (wpos < wend)
+ * fails on a closed window and falls into the slow path, which
+ * switches the mode (__haj_toRead / __haj_toWrite).
  */
 struct FILE
 {
@@ -84,9 +98,9 @@ struct FILE
 	/** Global open-file list links. */
 	struct FILE		*prev, *next;
 
-	/* Read window: next byte to read, end of valid data. */
+	/* Read window: next byte to read, end of valid data (NULL: closed). */
 	unsigned char	*rpos, *rend;
-	/* Write window: next byte to write, base and end of buffer. */
+	/* Write window: next byte to write, base and end of buffer (NULL: closed). */
 	unsigned char	*wpos, *wbase, *wend;
 
 	unsigned char	*buf;		/* Backing buffer (read or write, never both at once). */
@@ -271,16 +285,9 @@ void	__haj_oflAfterFork(int parentTid, int childTid);
 /**
  * @brief Switch @p f to read mode.
  *
- * If the stream was in write mode (there are pending bytes in
- * [wbase, wpos)), flushes them through the write backend and
- * repositions the descriptor if the backend supports it. Then
- * clears F_NORD and F_APP (append only makes sense for writes;
- * the F_APP flag is preserved across the switch because POSIX says
- * the append property sticks to the stream, so we keep it but the
- * caller's write will re-seek to the end).
- *
- * Does nothing if the stream is already in read mode (no pending
- * write bytes).
+ * Flushes the pending bytes [wbase, wpos) through the write backend
+ * and closes the write window. The read window is left as it is:
+ * still open in read mode, opened by the next refill otherwise.
  *
  * @param f Stream to switch (must not be NULL).
  * @return 0 on success, -1 on error (errno set, F_ERR set on f).
@@ -292,9 +299,10 @@ int		__haj_toRead(struct FILE *f);
  *
  * If the stream was in read mode (there are unread bytes in
  * [rpos, rend)), repositions the descriptor back to the logical
- * position and discards the read buffer. The append flag is left
- * untouched: in append mode, fwrite re-seeks to the end before
- * every write (POSIX: each write is a separate append).
+ * position and closes the read window. Then opens the write window
+ * if it is closed (__haj_openWrite). The append flag is left
+ * untouched: the fd backend opens with O_APPEND, so every write(2)
+ * goes to the end.
  *
  * @param f Stream to switch (must not be NULL).
  * @return 0 on success, -1 on error (errno set, F_ERR set on f).
@@ -367,10 +375,12 @@ void	__haj_allocBuf(struct FILE *f);
 /* ----- Read / write windows (window.c) ----- */
 
 /**
- * @brief Write the pending bytes [wbase, wpos) through the backend.
+ * @brief Write the pending bytes [wbase, wpos) through the backend
+ *        and close the write window.
  *
- * On success wpos is reset to wbase. Does nothing if there is no
- * pending byte.
+ * On success the write window is closed (wbase, wpos and wend are
+ * NULL), even when there was no pending byte. On failure it stays
+ * open with its bytes still pending.
  *
  * @param f Stream (locked by the caller).
  * @return 0 on success, -1 on error (F_ERR set by the backend).
@@ -381,7 +391,8 @@ int		__haj_flushWrites(struct FILE *f);
  * @brief Discard the unread bytes [rpos, rend).
  *
  * Moves the descriptor back over them when the backend can seek
- * (ESPIPE is ignored), then empties the read window.
+ * (ESPIPE is ignored), then closes the read window (rpos and rend
+ * are NULL).
  *
  * @param f Stream (locked by the caller).
  * @return 0 on success, -1 on error (F_ERR set).
@@ -404,17 +415,33 @@ static int	__haj_syncFile(struct FILE *f)
 
 
 /**
- * @brief Point both windows at the start of f->buf (empty buffer).
+ * @brief Close both windows (neutral state), without flushing.
  * @param f Stream.
  */
 __HAJ_INLINE
 static void __haj_resetWindows(struct FILE *f)
 {
-	f->rpos = f->buf;
-	f->rend = f->buf;
+	f->rpos = NULL;
+	f->rend = NULL;
+	f->wbase = NULL;
+	f->wpos = NULL;
+	f->wend = NULL;
+}
+
+/**
+ * @brief Open the write window over the whole buffer.
+ *
+ * The read window must be closed. Unbuffered (bufSize == 0), the
+ * window is empty (wpos == wend): every byte takes the slow path.
+ *
+ * @param f Stream (locked by the caller).
+ */
+__HAJ_INLINE
+static void __haj_openWrite(struct FILE *f)
+{
 	f->wbase = f->buf;
 	f->wpos = f->buf;
-	f->wend = f->buf + f->bufSize;
+	f->wend = (f->buf != NULL) ? f->buf + f->bufSize : NULL;
 }
 
 

@@ -10,13 +10,15 @@
  * @file window.c
  * @brief Read / write window helpers shared by the stdio layer.
  * @Created: 2026/11/22 22:52:30 by Moutig
- * @Updated: 2026/11/22 22:53:14 by Moutig
+ * @Updated: 2026/11/29 16:36:33 by Moutig
  *
- * The buffer of a stream holds either pending write bytes
- * [wbase, wpos) or unread bytes [rpos, rend), never both. These
- * helpers empty one side or reset both, so that fflush, fclose,
+ * At most one window is open at a time (see struct FILE): the
+ * write window [wbase, wend) or the read window [rpos, rend). These
+ * helpers flush and close one side, so that fflush, fclose,
  * freopen, setvbuf, fread, fwrite and the mode switches share a
- * single implementation.
+ * single implementation. A closed window has all its pointers NULL,
+ * so an inline fast path (f->wpos < f->wend) always fails on it and
+ * falls into the slow path, which opens the right window.
  */
 
 #include "stdioImpl.h"
@@ -25,12 +27,16 @@
 
 int	__haj_flushWrites(struct FILE *f)
 {
-	if (f->wpos == f->wbase)
-		return (0);
-	/* The backend writes everything or fails with F_ERR set. */
-	if (f->write(f, f->wbase, (size_t)(f->wpos - f->wbase)) == (size_t)-1)
+	/*
+	 * The backend writes everything or fails with F_ERR set. On
+	 * failure the window stays open, with its bytes still pending.
+	 */
+	if (f->wpos != f->wbase
+		&& f->write(f, f->wbase, (size_t)(f->wpos - f->wbase)) == (size_t)-1)
 		return (-1);
-	f->wpos = f->wbase;
+	f->wbase = NULL;
+	f->wpos = NULL;
+	f->wend = NULL;
 	return (0);
 }
 
@@ -39,7 +45,11 @@ int	__haj_dropRead(struct FILE *f)
 	off_t	unread;
 
 	if (f->rpos == f->rend)
+	{
+		f->rpos = NULL;
+		f->rend = NULL;
 		return (0);
+	}
 	/*
 	 * Move the descriptor back over the bytes read from the kernel
 	 * but not consumed. Without seek (or ESPIPE: pipe, tty) they are
@@ -55,6 +65,7 @@ int	__haj_dropRead(struct FILE *f)
 			return (-1);
 		}
 	}
-	f->rpos = f->rend;
+	f->rpos = NULL;
+	f->rend = NULL;
 	return (0);
 }

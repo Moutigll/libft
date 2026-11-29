@@ -10,7 +10,7 @@
  * @file fwrite.c
  * @brief Write a block of data to a stream.
  * @Created: 2026/11/22 22:31:27 by Moutig
- * @Updated: 2026/11/22 22:53:28 by Moutig
+ * @Updated: 2026/11/29 16:36:43 by Moutig
  *
  * fwrite() copies @p nmemb * @p size bytes from @p ptr to the
  * stream. It returns the number of *elements* actually written
@@ -99,16 +99,21 @@ size_t	fwrite(const void *ptr, size_t size, size_t nmemb, FILE *f)
 	/*
 	 * Small request: copy into the buffer, flush when full or
 	 * when a line-buffered stream copies its terminator. Only the
-	 * chunk just copied is scanned for the terminator.
+	 * chunk just copied is scanned for the terminator. A flush
+	 * closes the window, so it is reopened before the next copy.
 	 */
 	done = 0;
 	failed = 0;
 	while (!failed && done < request)
 	{
-		if (f->wpos == f->wend && __haj_flushWrites(f) < 0)
+		if (f->wpos == f->wend)
 		{
-			failed = 1;
-			break ;
+			if (__haj_flushWrites(f) < 0)
+			{
+				failed = 1;
+				break ;
+			}
+			__haj_openWrite(f);
 		}
 		take = (size_t)(f->wend - f->wpos);
 		if (take > request - done)

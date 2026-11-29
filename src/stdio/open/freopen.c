@@ -10,7 +10,7 @@
  * @file freopen.c
  * @brief Reopen a stream on a new file.
  * @Created: 2026/11/22 03:43:39 by Moutig
- * @Updated: 2026/11/22 22:53:49 by Moutig
+ * @Updated: 2026/11/29 16:36:47 by Moutig
  *
  * freopen() closes the descriptor of @p f, opens @p path with the
  * new mode, and reinitialises @p f in place. The FILE object is
@@ -56,8 +56,7 @@ FILE	*freopen(const char *path, const char *mode, FILE *f)
 		(void)__haj_flushWrites(f);
 	if (f->close != NULL)
 		f->close(f);
-	f->wpos = f->wbase;
-	f->rpos = f->rend;
+	__haj_resetWindows(f);
 	f->flags &= ~(F_EOF | F_ERR | F_NORD | F_NOWR | F_APP | F_LBF | F_UNBUF
 		| F_SVB);
 	if (path == NULL)
