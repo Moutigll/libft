@@ -10,7 +10,7 @@
  * @file stdioImpl.h
  * @brief Internal FILE structure, flags and private helpers.
  * @Created: 2026/11/21 20:26:40 by Moutig
- * @Updated: 2026/11/29 16:36:21 by Moutig
+ * @Updated: 2026/11/29 18:20:50 by Moutig
  *
  * Defines the concrete layout of struct FILE (opaque to user code),
  * the F_* state flags, and the __haj_* prototypes shared by the stdio
@@ -64,6 +64,21 @@
 # define F_SVB		0x0200u
 
 
+/* ----- Pushback area ----- */
+
+/**
+ * @brief Bytes reserved in front of every buffer for ungetc.
+ *
+ * C11 and POSIX only guarantee one ungetc; 8 is musl's value and
+ * leaves room for scanf. Every stream has HAJ_UNGET usable bytes
+ * before f->buf: in the allocation of a stdio buffer, at the start
+ * of a caller buffer (setvbuf), in the static buffers of stdin and
+ * stdout, or in f->ungetArea when the stream has no buffer. So
+ * f->buf is never NULL and f->buf - HAJ_UNGET is always valid.
+ */
+# define HAJ_UNGET	8
+
+
 /* ----- struct FILE ----- */
 
 /**
@@ -103,9 +118,10 @@ struct FILE
 	/* Write window: next byte to write, base and end of buffer (NULL: closed). */
 	unsigned char	*wpos, *wbase, *wend;
 
-	unsigned char	*buf;		/* Backing buffer (read or write, never both at once). */
-	size_t			bufSize;	/* Size of buf, in bytes. */
-	size_t			ungetSize;	/* Bytes reserved before buf for ungetc() (>= 1, ideally 8). */
+	unsigned char	*buf;		/* Backing buffer, HAJ_UNGET bytes after its start (never NULL). */
+	size_t			bufSize;	/* Usable size of buf, in bytes (0: unbuffered). */
+	/** Pushback area of a stream without buffer: buf = ungetArea + HAJ_UNGET. */
+	unsigned char	ungetArea[HAJ_UNGET];
 
 	/** Backend: read up to n bytes, return count or (size_t)-1. */
 	size_t			(*read)		(struct FILE *, unsigned char *, size_t);
@@ -363,13 +379,38 @@ int		__haj_modeToFlags(const char *mode, int *oflags, int *fdflags);
 /**
  * @brief Allocate the read/write buffer of @p f.
  *
- * Does nothing if @p f already has a buffer. On success, f->buf,
- * f->bufSize and F_MYBUF are set. On malloc failure, f->buf is
- * NULL and f->bufSize is 0, which makes the stream unbuffered.
+ * Does nothing if @p f already has a buffer (bufSize != 0). The
+ * allocation holds HAJ_UNGET pushback bytes, then the buffer: on
+ * success, f->buf points after them, f->bufSize is the usable size
+ * and F_MYBUF is set. On malloc failure the stream falls back on
+ * f->ungetArea with bufSize 0, which makes it unbuffered.
  *
  * @param f Stream to equip (must not be NULL).
  */
 void	__haj_allocBuf(struct FILE *f);
+
+/**
+ * @brief Free the buffer of @p f if stdio allocated it (F_MYBUF),
+ *        then fall back on f->ungetArea with bufSize 0.
+ *
+ * The only place that frees a stream buffer: the allocation starts
+ * HAJ_UNGET bytes before f->buf.
+ *
+ * @param f Stream (locked by the caller).
+ */
+void	__haj_freeBuf(struct FILE *f);
+
+/**
+ * @brief Make @p f bufferless: f->buf on f->ungetArea, bufSize 0.
+ *        Does not free anything (see __haj_freeBuf).
+ * @param f Stream.
+ */
+__HAJ_INLINE
+static void	__haj_noBuf(struct FILE *f)
+{
+	f->buf = f->ungetArea + HAJ_UNGET;
+	f->bufSize = 0;
+}
 
 
 /* ----- Read / write windows (window.c) ----- */
@@ -441,7 +482,7 @@ static void __haj_openWrite(struct FILE *f)
 {
 	f->wbase = f->buf;
 	f->wpos = f->buf;
-	f->wend = (f->buf != NULL) ? f->buf + f->bufSize : NULL;
+	f->wend = f->buf + f->bufSize;
 }
 
 

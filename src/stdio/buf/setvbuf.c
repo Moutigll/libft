@@ -10,7 +10,7 @@
  * @file setvbuf.c
  * @brief Set the buffering mode of a stream.
  * @Created: 2026/11/22 20:53:00 by Moutig
- * @Updated: 2026/11/22 22:50:00 by Moutig
+ * @Updated: 2026/11/29 18:20:54 by Moutig
  *
  * setvbuf() sets the buffering mode and, optionally, the buffer
  * itself. It must be called after fopen and before any I/O; a
@@ -20,14 +20,17 @@
  *
  * The buffer can be:
  *   - NULL: stdio allocates one (or uses no buffer for _IONBF)
- *   - provided by the caller: stdio uses it as-is, does not free it;
- *     a size of 0 is rejected with EINVAL
+ *   - provided by the caller: stdio uses it, does not free it. Its
+ *     first HAJ_UNGET bytes are the pushback area of ungetc, the
+ *     rest is the buffer; a size of HAJ_UNGET or less is rejected
+ *     with EINVAL (musl's rule)
  *
  * The new buffer is allocated before the old one is freed, so a
  * malloc failure leaves the stream untouched.
  *
  * _IONBF turns the stream unbuffered: every fwrite / fread goes
- * through the backend. The buffer (if any) is freed.
+ * through the backend. The buffer (if any) is freed and the stream
+ * keeps its pushback area in f->ungetArea.
  *
  * _IOFBF and _IOLBF set the mode; the buffer is used as given.
  * For _IOLBF, lbf is set to '\n' so that fwrite flushes on
@@ -37,6 +40,7 @@
 #include "../internal/stdioImpl.h"
 
 #include <stdio.h>
+#include <stdint.h>
 #include <stdlib.h>
 #include <errno.h>
 
@@ -47,7 +51,7 @@ int	setvbuf(FILE *f, char *buf, int mode, size_t size)
 	unsigned		newFlags;
 
 	if (f == NULL || (mode != _IOFBF && mode != _IOLBF && mode != _IONBF)
-		|| (mode != _IONBF && buf != NULL && size == 0))
+		|| (mode != _IONBF && buf != NULL && size <= HAJ_UNGET))
 	{
 		errno = EINVAL;
 		return (-1);
@@ -66,31 +70,39 @@ int	setvbuf(FILE *f, char *buf, int mode, size_t size)
 		newFlags |= F_UNBUF;
 	else if (buf != NULL)
 	{
-		newBuf = (unsigned char *)buf;
-		newSize = size;
+		newBuf = (unsigned char *)buf + HAJ_UNGET;
+		newSize = size - HAJ_UNGET;
 	}
 	else
 	{
 		newSize = (size == 0) ? BUFSIZ : size;
-		newBuf = malloc(newSize);
+		newBuf = NULL;
+		if (newSize <= SIZE_MAX - HAJ_UNGET)
+			newBuf = malloc(HAJ_UNGET + newSize);
 		if (newBuf == NULL)
 		{
 			__haj_unlockFile(f);
 			errno = ENOMEM;
 			return (-1);
 		}
+		newBuf += HAJ_UNGET;
 		newFlags |= F_MYBUF;
 	}
 	if (mode == _IOLBF)
 		newFlags |= F_LBF;
-	/* Free the buffer allocated by stdio, if any. */
-	if ((f->flags & F_MYBUF) && f->buf != NULL)
-		free(f->buf);
-	f->flags &= ~(F_LBF | F_UNBUF | F_SVB | F_MYBUF);
+	/*
+	 * Free the old buffer if stdio allocated it. Without a new one
+	 * (_IONBF), the stream falls back on its ungetArea.
+	 */
+	__haj_freeBuf(f);
+	f->flags &= ~(F_LBF | F_UNBUF | F_SVB);
 	f->flags |= newFlags;
 	f->lbf = (mode == _IOLBF) ? '\n' : -1;
-	f->buf = newBuf;
-	f->bufSize = newSize;
+	if (newBuf != NULL)
+	{
+		f->buf = newBuf;
+		f->bufSize = newSize;
+	}
 	__haj_resetWindows(f);
 	__haj_unlockFile(f);
 	return (0);

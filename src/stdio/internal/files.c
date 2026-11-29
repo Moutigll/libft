@@ -10,7 +10,7 @@
  * @file files.c
  * @brief Static stdin, stdout and stderr streams.
  * @Created: 2026/11/21 23:56:53 by Moutig
- * @Updated: 2026/11/29 16:35:53 by Moutig
+ * @Updated: 2026/11/29 18:20:15 by Moutig
  *
  * Defines the three standard streams required by ISO C and POSIX.
  * They live in .bss with static buffers so that a program can write
@@ -46,14 +46,17 @@
 /**
  * @brief Static read buffer for stdin.
  */
-static unsigned char	gStdinBuf[BUFSIZ];
+static unsigned char	gStdinBuf[HAJ_UNGET + BUFSIZ];
 
 /**
  * @brief Static write buffer for stdout.
  */
-static unsigned char	gStdoutBuf[BUFSIZ];
+static unsigned char	gStdoutBuf[HAJ_UNGET + BUFSIZ];
 
-/* stderr is unbuffered: no buffer. */
+/*
+ * Both keep HAJ_UNGET pushback bytes in front of the buffer. stderr
+ * is unbuffered: its buffer is its own ungetArea, with size 0.
+ */
 
 /* ----- Stream objects ----- */
 /* All three start in the neutral state: both windows closed. */
@@ -68,9 +71,8 @@ static struct FILE	gStdin = {
 	.wpos		= NULL,
 	.wbase		= NULL,
 	.wend		= NULL,
-	.buf		= gStdinBuf,
+	.buf		= gStdinBuf + HAJ_UNGET,
 	.bufSize	= BUFSIZ,
-	.ungetSize	= 0,
 	.fd			= 0,
 	.mode		= 0,
 	.lbf		= '\n',
@@ -96,9 +98,8 @@ static struct FILE	gStdout = {
 	.wpos		= NULL,
 	.wbase		= NULL,
 	.wend		= NULL,
-	.buf		= gStdoutBuf,
+	.buf		= gStdoutBuf + HAJ_UNGET,
 	.bufSize	= BUFSIZ,
-	.ungetSize	= 0,
 	.fd			= 1,
 	.mode		= 0,
 	.lbf		= '\n',
@@ -124,9 +125,8 @@ static struct FILE	gStderr = {
 	.wpos		= NULL,
 	.wbase		= NULL,
 	.wend		= NULL,
-	.buf		= NULL,
+	.buf		= gStderr.ungetArea + HAJ_UNGET,
 	.bufSize	= 0,
-	.ungetSize	= 0,
 	.fd			= 2,
 	.mode		= 0,
 	.lbf		= -1, /* EOF: never flush on newline */

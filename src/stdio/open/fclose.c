@@ -10,7 +10,7 @@
  * @file fclose.c
  * @brief Close a stream.
  * @Created: 2026/11/22 03:43:51 by Moutig
- * @Updated: 2026/11/22 22:53:32 by Moutig
+ * @Updated: 2026/11/29 18:21:09 by Moutig
  *
  * fclose() flushes pending writes, closes the descriptor, frees
  * the buffer if it was allocated by stdio, and removes the stream
@@ -58,10 +58,7 @@ int	fclose(FILE *f)
 	}
 	if (f->close != NULL && f->close(f) < 0)
 		r = EOF;
-	if ((f->flags & F_MYBUF) && f->buf != NULL)
-		free(f->buf);
-	f->buf = NULL;
-	f->bufSize = 0;
+	__haj_freeBuf(f);
 	__haj_unlockFile(f);
 	free(f);
 	return (r);

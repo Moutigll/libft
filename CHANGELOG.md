@@ -58,9 +58,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `setvbuf` (`_IOFBF`, `_IOLBF`, `_IONBF`, caller buffer or a
   stdio-allocated one, `BUFSIZ` when `size` is 0) and `setbuf` on top
   of it. The new buffer is allocated before the old one is freed, so
-  a `malloc` failure leaves the stream untouched; a caller buffer of
-  size 0 and a second `setvbuf` on the same stream fail with `EINVAL`
-  (`freopen` re-allows it)
+  a `malloc` failure leaves the stream untouched. A caller buffer
+  keeps its first 8 bytes as the pushback area of `ungetc`, so one of
+  8 bytes or less fails with `EINVAL`, as does a second `setvbuf` on
+  the same stream (`freopen` re-allows it)
+- Every stream has 8 bytes of pushback in front of its buffer, also
+  when it is unbuffered (`stderr`, `_IONBF`, `malloc` failure)
 - `fread` and `fwrite`, under the per-`FILE` lock: buffered bytes are
   consumed first, requests at least as large as the buffer bypass it,
   and unbuffered streams write through. Line-buffered streams flush
