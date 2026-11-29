@@ -11,7 +11,6 @@ objs/
 /build/
 test/build/
 test/**/build/
-tests/build/
 
 benchmark/malloc/bin/
 benchmark/malloc/results/

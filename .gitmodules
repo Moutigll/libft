@@ -1,0 +1,3 @@
+[submodule "tests/blasix"]
+	path = tests/blasix
+	url = https://github.com/Moutigll/blasix.git

@@ -15,6 +15,9 @@
 #   headers-add   add/update SPDX headers in source files
 #   headers-check verify SPDX headers
 #   init          install git hooks
+#   test          conformance tests (blasix, tests/blasix): STD=, CAT=, V=1, ...
+#   test-cov      line coverage of hajlibc through blasix
+#   test-<target> any other blasix target (test-matrix, test-clean, ...)
 #
 # Cross-compilation:
 #   make WIN64=1    compile for 64-bit Windows (mingw)
@@ -90,7 +93,7 @@ ALL_OBJS := $(patsubst %.c,$(OBJDIR)/%.o,$(patsubst %.S,$(OBJDIR)/%.o,$(ALL_SRCS
 .PHONY: all clean fclean re version info help \
 		cov-build cov-clean \
 		headers-add headers-check init \
-		malloc clean-malloc
+		malloc clean-malloc test test-cov
 
 # ----- Default -----
 all: $(NAME)
@@ -104,6 +107,42 @@ cov-build: cov-clean
 
 cov-clean:
 	@rm -f $(OBJDIR)/*.gcda $(OBJDIR)/*.gcno
+
+# ----- Tests (blasix: git submodule in tests/blasix, or ../blasix) -----
+# blasix builds hajlibc itself through mk/hajlib.mk and runs its tests
+# against it. Command-line variables reach it (STD=, OPTS=, EXT=1, CAT=,
+# FUNC=, TEST=, V=1, ...: see tests/blasix/README.md).
+#
+# The variables this Makefile exports (CC, CFLAGS, COV_*, HAJ_*, ...)
+# are removed from its environment: blasix must see the same thing as
+# `make -C tests/blasix run LIBC=hajlibc`, not hajlibc's internal flags
+# (COV_CFLAGS would instrument the test units, CFLAGS would reach the
+# hajlibc build it starts).
+ifneq ($(wildcard tests/blasix/Makefile),)
+BLASIX_DIR	?= tests/blasix
+else
+BLASIX_DIR	?= ../blasix
+endif
+BLASIX_UNEXPORT	:= CC AR LD CPPFLAGS CFLAGS LDFLAGS LDLIBS \
+	HAJ_ROOT HAJ_INCLUDE HAJ_LIB HAJ_CPPFLAGS HAJ_CFLAGS HAJ_LDFLAGS HAJ_LIBS \
+	COV_CFLAGS COV_LDFLAGS COV_LDLIBS \
+	TARGET_OS TARGET_ARCH TARGET_EXT CROSS_COMPILING
+BLASIX		= @test -f $(BLASIX_DIR)/Makefile || { \
+		echo "blasix not found in $(BLASIX_DIR): git submodule update --init tests/blasix"; \
+		exit 1; }; \
+	env $(addprefix -u ,$(BLASIX_UNEXPORT)) \
+	$(MAKE) --no-print-directory -C $(BLASIX_DIR) LIBC=hajlibc HAJLIBC=$(CURDIR)
+
+test:
+	$(BLASIX) run
+
+test-cov:
+	$(BLASIX) coverage
+
+# Any other blasix target: make test-run-all, test-matrix, test-todo,
+# test-list, test-cache-status, test-spec-list, test-clean, test-help, ...
+test-%:
+	$(BLASIX) $*
 
 # ----- Informational targets -----
 version:
@@ -132,6 +171,10 @@ help:
 	@echo "  make info            print build configuration"
 	@echo "  make cov-build       build with coverage"
 	@echo "  make cov-clean       remove coverage files"
+	@echo "  make test            conformance tests (blasix): STD=, OPTS=, CAT=, V=1, ..."
+	@echo "  make test-cov        line coverage of hajlibc through blasix"
+	@echo "  make test-<target>   any blasix target: test-run-all, test-matrix, test-todo,"
+	@echo "                       test-cache-status, test-clean, test-help, ..."
 	@echo "  make headers-add     add/update SPDX headers in source files"
 	@echo "  make headers-check   verify SPDX headers"
 	@echo "  make init            install git hooks"
